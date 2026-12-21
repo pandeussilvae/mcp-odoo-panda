@@ -29,13 +29,16 @@ _USERINFO_URL_RE = re.compile(
 )
 _CREDENTIAL_KV_RE = re.compile(
     r"""(?ix)
+    ["']?
     \b(password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret|
        authorization|credential)s?\b
+    ["']?
     \s*[:=]\s*
     (?:
         "(?:\\.|[^"\\])*"
       | '(?:\\.|[^'\\])*'
-      | [^\s,;]+
+      | Bearer\s+[A-Za-z0-9._\-+=/]+
+      | [^\s,;}\]]+
     )
     """
 )
@@ -118,8 +121,10 @@ def sanitize_odoo_fault_message(raw: str) -> str:
     text = _UNIX_PATH_RE.sub("[path]", text)
     text = _USER_DETAIL_RE.sub("User: [redacted]", text)
     text = _USERINFO_URL_RE.sub(r"\1[redacted]@", text)
-    text = _CREDENTIAL_KV_RE.sub(lambda m: f"{m.group(1)}=[redacted]", text)
+    # Redact Bearer tokens before generic credential assignment so
+    # "Authorization: Bearer <token>" cannot leave the token behind.
     text = _BEARER_RE.sub("Bearer [redacted]", text)
+    text = _CREDENTIAL_KV_RE.sub(lambda m: f"{m.group(1)}=[redacted]", text)
 
     text = text.replace(_TRACEBACK_MARK, " ")
     text = re.sub(r"\s+", " ", text).strip()

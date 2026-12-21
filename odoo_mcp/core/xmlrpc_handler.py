@@ -75,7 +75,7 @@ class XMLRPCHandler(BaseOdooHandler):
         except Exception as e:
             clean = sanitize_odoo_fault_message(str(e))
             logger.error("XML-RPC authentication failed: %s", clean)
-            raise AuthError(f"Authentication failed: {clean}")
+            raise AuthError(f"Authentication failed: {clean}") from None
 
     async def call(self, service: str, method: str, args: list) -> Any:
         """Make a direct call to a service method using XML-RPC."""
@@ -92,7 +92,7 @@ class XMLRPCHandler(BaseOdooHandler):
         except Exception as e:
             clean = sanitize_odoo_fault_message(str(e))
             logger.error("XML-RPC call failed for %s.%s: %s", service, method, clean)
-            raise OdooMCPError(f"Call failed: {clean}")
+            raise OdooMCPError(f"Call failed: {clean}") from None
 
     async def cleanup(self) -> None:
         """Clean up XML-RPC connections."""

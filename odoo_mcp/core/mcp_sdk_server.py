@@ -118,6 +118,29 @@ def _tool_annotations(name: str) -> ToolAnnotations:
     )
 
 
+_EXECUTE_KW_ATOM: Dict[str, Any] = {
+    "anyOf": [
+        {"type": "string"},
+        {"type": "number"},
+        {"type": "boolean"},
+        {"type": "null"},
+        {"type": "object"},
+    ]
+}
+
+
+def _execute_kw_arg_items(depth: int = 3) -> Dict[str, Any]:
+    """Allow nested arrays (Odoo domains inside execute_kw args) with explicit items."""
+    if depth <= 0:
+        return dict(_EXECUTE_KW_ATOM)
+    return {
+        "anyOf": [
+            *_EXECUTE_KW_ATOM["anyOf"],
+            {"type": "array", "items": _execute_kw_arg_items(depth - 1)},
+        ]
+    }
+
+
 def _tool_catalog() -> List[Tool]:
     def schema(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
         return {"type": "object", "properties": props, "required": required}
@@ -200,26 +223,7 @@ def _tool_catalog() -> List[Tool]:
                     "method": {"type": "string"},
                     "args": {
                         "type": "array",
-                        "items": {
-                            "anyOf": [
-                                {"type": "string"},
-                                {"type": "number"},
-                                {"type": "boolean"},
-                                {"type": "null"},
-                                {"type": "object"},
-                                {
-                                    "type": "array",
-                                    "items": {
-                                        "anyOf": [
-                                            {"type": "string"},
-                                            {"type": "number"},
-                                            {"type": "boolean"},
-                                            {"type": "null"},
-                                        ]
-                                    },
-                                },
-                            ]
-                        },
+                        "items": _execute_kw_arg_items(),
                     },
                     "kwargs": {"type": "object"},
                     "async": {"type": "boolean"},

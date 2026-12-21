@@ -10,7 +10,7 @@ import pytest
 
 from odoo_mcp.core.fault_sanitizer import sanitize_odoo_fault_message
 from odoo_mcp.core.xmlrpc_handler import XMLRPCHandler
-from odoo_mcp.error_handling.exceptions import ProtocolError
+from odoo_mcp.error_handling.exceptions import AuthError, OdooMCPError, ProtocolError
 from odoo_mcp.performance.caching import initialize_cache_manager, reset_cache_manager
 
 
@@ -88,6 +88,22 @@ def test_redacts_quoted_credentials_with_spaces():
     assert "token=" in clean
 
 
+def test_redacts_authorization_bearer_token_fully():
+    clean = sanitize_odoo_fault_message(
+        "denied Authorization: Bearer supersecrettoken123 from gateway"
+    )
+    assert "supersecrettoken123" not in clean
+    assert "Bearer supersecrettoken123" not in clean
+
+
+def test_redacts_quoted_json_credential_keys():
+    raw = '{"password": "my secret pass", "api_key": "tok 123", "token": "a b c"}'
+    clean = sanitize_odoo_fault_message(raw)
+    assert "my secret pass" not in clean
+    assert "tok 123" not in clean
+    assert "a b c" not in clean
+
+
 @pytest.fixture
 def handler_config():
     reset_cache_manager()
@@ -156,6 +172,41 @@ async def test_execute_kw_protocol_error_keeps_clean_fault(handler_config):
         handler.global_password = "global_key"
         with pytest.raises(ProtocolError, match="Operation not allowed") as caught:
             await handler.execute_kw("res.partner", "write", [[1], {"name": "x"}], {})
+    err = caught.value
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
+    assert err.original_exception is None
+
+
+@pytest.mark.asyncio
+async def test_authenticate_fault_suppresses_raw_fault_context(handler_config):
+    class AuthFaultProxy(_FaultProxy):
+        def authenticate(self, *args, **kwargs):
+            raise Fault(1, "Access Denied password=secret")
+
+    with patch("odoo_mcp.core.xmlrpc_handler.ServerProxy", AuthFaultProxy):
+        handler = XMLRPCHandler(handler_config)
+        handler.common = AuthFaultProxy("http://mock-odoo:8069")
+        with pytest.raises(AuthError, match="Authentication failed") as caught:
+            await handler._perform_authentication("mock_user", "mock_pass", "mock_db")
+    err = caught.value
+    assert "secret" not in str(err)
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
+    assert err.original_exception is None
+
+
+@pytest.mark.asyncio
+async def test_xmlrpc_call_fault_suppresses_raw_fault_context(handler_config):
+    class CallFaultProxy(_FaultProxy):
+        def version(self, *args, **kwargs):
+            raise Fault(2, "Operation not allowed")
+
+    with patch("odoo_mcp.core.xmlrpc_handler.ServerProxy", CallFaultProxy):
+        handler = XMLRPCHandler(handler_config)
+        handler.common = CallFaultProxy("http://mock-odoo:8069")
+        with pytest.raises(OdooMCPError, match="Call failed") as caught:
+            await handler.call("common", "version", [])
     err = caught.value
     assert err.__cause__ is None
     assert err.__suppress_context__ is True

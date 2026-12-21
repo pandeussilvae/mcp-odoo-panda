@@ -8,6 +8,8 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 import pytest
 
+import jsonschema
+
 from odoo_mcp.core.capabilities_manager import CapabilitiesManager
 from odoo_mcp.core.mcp_sdk_server import _tool_catalog
 from odoo_mcp.core.mcp_server import OdooMCPServer
@@ -197,6 +199,20 @@ def test_domain_schema_prefix_and_leaf_items():
     assert leaf["maxItems"] == 3
     assert "items" in leaf
     _assert_strict_array_items(schema, "domain schema", require_items=True)
+
+
+def test_execute_kw_args_schema_accepts_nested_arrays():
+    tool = next(item for item in _tool_catalog() if item.name == "odoo.execute_kw")
+    args_schema = tool.input_schema["properties"]["args"]
+    assert args_schema["type"] == "array"
+    assert isinstance(args_schema.get("items"), dict)
+    assert args_schema["items"] != {}
+    _assert_strict_array_items(args_schema, "odoo.execute_kw args", require_items=True)
+    nested_domain_args = [
+        ["&", ["name", "=", "Test"], ["id", "in", [1, 2, 3]]],
+        ["name"],
+    ]
+    jsonschema.validate(nested_domain_args, args_schema)
 
 
 def test_no_array_schema_uses_list_items_or_empty_object():
