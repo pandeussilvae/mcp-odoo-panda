@@ -117,6 +117,17 @@ def test_redacts_authorization_basic_credential_fully():
     assert "Basic dXNlcjpzZWNyZXQ=" not in clean
 
 
+def test_redacts_authorization_digest_params_fully():
+    clean = sanitize_odoo_fault_message(
+        'Authorization: Digest username=alice, response=secretvalue, nonce="n1"'
+    )
+    assert "secretvalue" not in clean
+    assert "response=" not in clean
+    assert "nonce=" not in clean
+    assert "alice" not in clean
+    assert 'nonce="n1"' not in clean
+
+
 @pytest.fixture
 def handler_config():
     reset_cache_manager()

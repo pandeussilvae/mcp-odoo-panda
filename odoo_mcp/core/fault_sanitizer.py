@@ -43,13 +43,15 @@ _CREDENTIAL_KV_RE = re.compile(
     """
 )
 _AUTH_SCHEME_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\S+)'
+# Digest params are comma-separated, so unquoted values must stop at commas.
+_DIGEST_PARAM_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,]+)'
 _AUTH_SCHEME_RE = re.compile(
     rf"""(?ix)
     \b(?:Bearer|Basic|Token)\s+{_AUTH_SCHEME_VALUE}
     |
     \bDigest\s+(?:
-        [A-Za-z0-9._\-]+\s*=\s*{_AUTH_SCHEME_VALUE}
-        (?:\s*,\s*[A-Za-z0-9._\-]+\s*=\s*{_AUTH_SCHEME_VALUE})*
+        [A-Za-z0-9._\-]+\s*=\s*{_DIGEST_PARAM_VALUE}
+        (?:\s*,\s*[A-Za-z0-9._\-]+\s*=\s*{_DIGEST_PARAM_VALUE})*
       | \S+
     )
     """
