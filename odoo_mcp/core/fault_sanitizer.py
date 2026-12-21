@@ -21,7 +21,7 @@ _EXCEPTION_PREFIX_RE = re.compile(
 _FILE_DQ_RE = re.compile(r'File\s+"[^"]+"(?:,\s*line\s+\d+)?(?:,\s*in\s+\S+)?')
 _FILE_SQ_RE = re.compile(r"File\s+'[^']+'(?:,\s*line\s+\d+)?(?:,\s*in\s+\S+)?")
 _UNIX_PATH_RE = re.compile(
-    r"(?<![\w.])/(?:usr|opt|app|var|home)(?:/[^\s'\"\)\],;:]*)*"
+    r"(?<![\w.])/(?:usr|opt|app|var|home|tmp|srv)(?:/[^\s'\"\)\],;:]*)*"
 )
 _USER_DETAIL_RE = re.compile(r"(?i)\bUser:\s*[^\n]+")
 _USERINFO_URL_RE = re.compile(
@@ -30,21 +30,23 @@ _USERINFO_URL_RE = re.compile(
 _CREDENTIAL_KV_RE = re.compile(
     r"""(?ix)
     ["']?
-    \b(password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret|
-       authorization|credential)s?\b
+    \b(password|passwd|pwd|api[_-]?key|access[_-]?token|refresh[_-]?token|
+       client[_-]?secret|token|secret|authorization|credential)s?\b
     ["']?
     \s*[:=]\s*
     (?:
         "(?:\\.|[^"\\])*"
       | '(?:\\.|[^'\\])*'
-      | (?:Bearer|Basic|Digest|Token)\s+\S+
+      | (?:Bearer|Basic|Digest|Token)\s+[^\s"']+
       | [^\s,;}\]]+
     )
     """
 )
-_AUTH_SCHEME_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\S+)'
+# Unquoted scheme tokens must not consume surrounding quotes, so a quoted
+# password such as password="alpha beta Bearer gamma" keeps its closing quote.
+_AUTH_SCHEME_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s"\']+)'
 # Digest params are comma-separated, so unquoted values must stop at commas.
-_DIGEST_PARAM_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,]+)'
+_DIGEST_PARAM_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,"\']+)'
 _AUTH_SCHEME_RE = re.compile(
     rf"""(?ix)
     \b(?:Bearer|Basic|Token)\s+{_AUTH_SCHEME_VALUE}
@@ -52,7 +54,7 @@ _AUTH_SCHEME_RE = re.compile(
     \bDigest\s+(?:
         [A-Za-z0-9._\-]+\s*=\s*{_DIGEST_PARAM_VALUE}
         (?:\s*,\s*[A-Za-z0-9._\-]+\s*=\s*{_DIGEST_PARAM_VALUE})*
-      | \S+
+      | [^\s"']+
     )
     """
 )

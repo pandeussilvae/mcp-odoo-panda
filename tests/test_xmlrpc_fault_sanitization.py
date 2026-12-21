@@ -128,6 +128,31 @@ def test_redacts_authorization_digest_params_fully():
     assert 'nonce="n1"' not in clean
 
 
+def test_redacts_tmp_and_srv_filesystem_paths():
+    clean = sanitize_odoo_fault_message(
+        "failed reading /tmp/secret.txt and /srv/odoo/config.conf"
+    )
+    assert "/tmp/secret.txt" not in clean
+    assert "/srv/odoo/config.conf" not in clean
+    assert "/tmp/" not in clean
+    assert "/srv/" not in clean
+
+
+def test_redacts_client_secret_and_refresh_token_json_keys():
+    raw = '{"client_secret": "s3cr3t", "refresh_token": "r3fr3sh"}'
+    clean = sanitize_odoo_fault_message(raw)
+    assert "s3cr3t" not in clean
+    assert "r3fr3sh" not in clean
+
+
+def test_redacts_quoted_password_containing_bearer_word():
+    clean = sanitize_odoo_fault_message('password="alpha beta Bearer gamma"')
+    assert "alpha" not in clean
+    assert "beta" not in clean
+    assert "gamma" not in clean
+    assert "Bearer gamma" not in clean
+
+
 @pytest.fixture
 def handler_config():
     reset_cache_manager()
