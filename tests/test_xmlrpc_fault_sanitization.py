@@ -68,6 +68,26 @@ def test_redacts_file_single_quotes():
     assert "File '" not in clean or "[redacted]" in clean
 
 
+def test_redacts_username_only_url_userinfo():
+    clean = sanitize_odoo_fault_message(
+        "cannot reach https://alice@odoo.example/xmlrpc from worker"
+    )
+    assert "alice@" not in clean
+    assert "https://alice@odoo.example/xmlrpc" not in clean
+    assert "odoo.example/xmlrpc" in clean
+
+
+def test_redacts_quoted_credentials_with_spaces():
+    raw = 'login failed password="my secret pass" api_key=\'tok 123\' token="a b c"'
+    clean = sanitize_odoo_fault_message(raw)
+    assert "my secret pass" not in clean
+    assert "tok 123" not in clean
+    assert "a b c" not in clean
+    assert "password=" in clean
+    assert "api_key=" in clean
+    assert "token=" in clean
+
+
 @pytest.fixture
 def handler_config():
     reset_cache_manager()
@@ -134,5 +154,9 @@ async def test_execute_kw_protocol_error_keeps_clean_fault(handler_config):
         handler = XMLRPCHandler(handler_config)
         handler.global_uid = 1
         handler.global_password = "global_key"
-        with pytest.raises(ProtocolError, match="Operation not allowed"):
+        with pytest.raises(ProtocolError, match="Operation not allowed") as caught:
             await handler.execute_kw("res.partner", "write", [[1], {"name": "x"}], {})
+    err = caught.value
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
+    assert err.original_exception is None

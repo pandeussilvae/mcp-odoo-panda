@@ -443,7 +443,31 @@ class OdooMCPServer(Server):
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
                     "method": {"type": "string", "description": "Method name"},
-                    "args": {"type": "array", "items": {}, "description": "Optional positional arguments", "optional": True},
+                    "args": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [
+                                {"type": "string"},
+                                {"type": "number"},
+                                {"type": "boolean"},
+                                {"type": "null"},
+                                {"type": "object"},
+                                {
+                                    "type": "array",
+                                    "items": {
+                                        "anyOf": [
+                                            {"type": "string"},
+                                            {"type": "number"},
+                                            {"type": "boolean"},
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                },
+                            ]
+                        },
+                        "description": "Optional positional arguments",
+                        "optional": True,
+                    },
                     "kwargs": {"type": "object", "description": "Optional keyword arguments", "optional": True},
                 },
             ),

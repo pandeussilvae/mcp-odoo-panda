@@ -77,8 +77,27 @@ _CALL_METHOD_TOOLS = frozenset(
     }
 )
 
-# Prefix/leaf Odoo domain. Every array node carries explicit ``items``.
-# Leaf triples use draft-07 tuple ``items`` so position 0/1 are strings.
+# Prefix/leaf Odoo domain. Every array node carries a single-object ``items``.
+_DOMAIN_SCALAR_OR_LIST: Dict[str, Any] = {
+    "anyOf": [
+        {"type": "string"},
+        {"type": "number"},
+        {"type": "boolean"},
+        {"type": "null"},
+        {
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {"type": "string"},
+                    {"type": "number"},
+                    {"type": "boolean"},
+                    {"type": "null"},
+                ]
+            },
+        },
+    ]
+}
+
 _ODOO_DOMAIN_JSON_SCHEMA: Dict[str, Any] = {
     "type": "array",
     "description": (
@@ -92,11 +111,7 @@ _ODOO_DOMAIN_JSON_SCHEMA: Dict[str, Any] = {
                 "type": "array",
                 "minItems": 3,
                 "maxItems": 3,
-                "items": [
-                    {"type": "string"},
-                    {"type": "string"},
-                    {},
-                ],
+                "items": _DOMAIN_SCALAR_OR_LIST,
             },
         ]
     },

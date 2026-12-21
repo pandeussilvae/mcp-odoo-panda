@@ -174,6 +174,18 @@ async def test_mcp_server_annotations_and_domain_items():
         await server.stop()
 
 
+def _assert_strict_array_items(schema: Any, label: str, *, require_items: bool = False) -> None:
+    for path, array_schema in _walk_arrays(schema):
+        if "items" not in array_schema:
+            assert not require_items, f"{label} {path} missing items"
+            continue
+        items = array_schema.get("items")
+        assert isinstance(items, dict), (
+            f"{label} {path} items must be a single object, got {type(items).__name__}"
+        )
+        assert items != {}, f"{label} {path} items must not be empty {{}}"
+
+
 def test_domain_schema_prefix_and_leaf_items():
     schema = odoo_domain_schema()
     assert schema["type"] == "array"
@@ -184,8 +196,19 @@ def test_domain_schema_prefix_and_leaf_items():
     assert leaf["minItems"] == 3
     assert leaf["maxItems"] == 3
     assert "items" in leaf
-    for path, array_schema in _walk_arrays(schema):
-        assert "items" in array_schema, path
+    _assert_strict_array_items(schema, "domain schema", require_items=True)
+
+
+def test_no_array_schema_uses_list_items_or_empty_object():
+    _assert_strict_array_items(odoo_domain_schema(), "domain schema", require_items=True)
+    for tool in _tool_catalog():
+        _assert_strict_array_items(tool.input_schema, f"SDK {tool.name}", require_items=True)
+    manager = CapabilitiesManager(TEST_CONFIG)
+    for name, tool in manager.tools.items():
+        if tool.parameters:
+            _assert_strict_array_items(tool.parameters, f"capabilities parameters {name}")
+        if tool.inputSchema:
+            _assert_strict_array_items(tool.inputSchema, f"capabilities inputSchema {name}")
 
 
 def test_source_domain_arrays_have_items():

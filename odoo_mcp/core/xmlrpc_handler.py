@@ -145,18 +145,18 @@ class XMLRPCHandler(BaseOdooHandler):
                 if match:
                     method_name = match.group(1)
                     model_name = match.group(2)
-                    raise OdooMethodNotFoundError(model_name, method_name, original_exception=e)
+                    raise OdooMethodNotFoundError(model_name, method_name) from None
                 else:
-                    raise ProtocolError(f"XML-RPC Method Not Found Error: {clean}", original_exception=e)
+                    raise ProtocolError(f"XML-RPC Method Not Found Error: {clean}") from None
             # Check if this is a validation error (UserError, ValidationError, aggregation error)
             elif "UserError" in raw or "ValidationError" in raw or "Funzione di aggregazione" in raw:
                 if "Funzione di aggregazione" in raw:
-                    raise OdooValidationError(f"XML-RPC Aggregation Error: {clean}", original_exception=e)
+                    raise OdooValidationError(f"XML-RPC Aggregation Error: {clean}") from None
                 else:
-                    raise OdooValidationError(f"XML-RPC Validation Error: {clean}", original_exception=e)
+                    raise OdooValidationError(f"XML-RPC Validation Error: {clean}") from None
             else:
-                raise ProtocolError(f"XML-RPC Fault: {clean}", original_exception=e)
+                raise ProtocolError(f"XML-RPC Fault: {clean}") from None
         except Exception as e:
             clean = sanitize_odoo_fault_message(str(e))
             logger.error("Error executing XML-RPC method: %s", clean)
-            raise NetworkError(f"Error executing XML-RPC method: {clean}", original_exception=e)
+            raise NetworkError(f"Error executing XML-RPC method: {clean}") from None

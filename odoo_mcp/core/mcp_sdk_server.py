@@ -198,7 +198,29 @@ def _tool_catalog() -> List[Tool]:
                 {
                     "model": {"type": "string"},
                     "method": {"type": "string"},
-                    "args": {"type": "array", "items": {}},
+                    "args": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [
+                                {"type": "string"},
+                                {"type": "number"},
+                                {"type": "boolean"},
+                                {"type": "null"},
+                                {"type": "object"},
+                                {
+                                    "type": "array",
+                                    "items": {
+                                        "anyOf": [
+                                            {"type": "string"},
+                                            {"type": "number"},
+                                            {"type": "boolean"},
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                },
+                            ]
+                        },
+                    },
                     "kwargs": {"type": "object"},
                     "async": {"type": "boolean"},
                 },
@@ -341,7 +363,10 @@ def build_sdk_server(
                         rec.status = "completed"
                         rec.result = out
                 except Exception as exc:
-                    logger.exception("background task failed: %s", task_id)
+                    logger.error(
+                        "background task failed: %s",
+                        sanitize_odoo_fault_message(str(exc)),
+                    )
                     async with _TASKS_LOCK:
                         rec.status = "failed"
                         rec.error = (
@@ -362,7 +387,10 @@ def build_sdk_server(
             out = await dispatch_tool(name, arguments, conn)
             return _call_tool_result(out, is_error=False)
         except Exception as exc:
-            logger.exception("tools/call failed: %s", name)
+            logger.error(
+                "tools/call failed: %s",
+                sanitize_odoo_fault_message(str(exc)),
+            )
             return _call_tool_result(
                 {
                     "success": False,

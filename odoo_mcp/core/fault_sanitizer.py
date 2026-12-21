@@ -25,11 +25,19 @@ _UNIX_PATH_RE = re.compile(
 )
 _USER_DETAIL_RE = re.compile(r"(?i)\bUser:\s*[^\n]+")
 _USERINFO_URL_RE = re.compile(
-    r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]*)@"
+    r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@]+)@"
 )
 _CREDENTIAL_KV_RE = re.compile(
-    r"(?i)\b(password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret|"
-    r"authorization|credential)s?\b\s*[:=]\s*([^\s,;]+)"
+    r"""(?ix)
+    \b(password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret|
+       authorization|credential)s?\b
+    \s*[:=]\s*
+    (?:
+        "(?:\\.|[^"\\])*"
+      | '(?:\\.|[^'\\])*'
+      | [^\s,;]+
+    )
+    """
 )
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-+=/]+")
 
