@@ -33,6 +33,7 @@ from odoo_mcp.core.logging_config import setup_logging, setup_logging_from_confi
 from odoo_mcp.core.protocol_handler import ProtocolHandler
 from odoo_mcp.core.resource_manager import Resource, ResourceManager
 from odoo_mcp.core.session_manager import SessionManager
+from odoo_mcp.core.tool_metadata import annotations_for_tool, odoo_domain_schema
 from odoo_mcp.error_handling.exceptions import (
     ConfigurationError,
     OdooRecordNotFoundError,
@@ -432,7 +433,7 @@ class OdooMCPServer(Server):
                 template="Search records in {model} with domain {domain}",
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
-                    "domain": {"type": "array", "description": "Optional search domain", "optional": True},
+                    "domain": odoo_domain_schema(description="Optional search domain", optional=True),
                 },
             ),
             Prompt(
@@ -442,7 +443,31 @@ class OdooMCPServer(Server):
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
                     "method": {"type": "string", "description": "Method name"},
-                    "args": {"type": "array", "description": "Optional positional arguments", "optional": True},
+                    "args": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [
+                                {"type": "string"},
+                                {"type": "number"},
+                                {"type": "boolean"},
+                                {"type": "null"},
+                                {"type": "object"},
+                                {
+                                    "type": "array",
+                                    "items": {
+                                        "anyOf": [
+                                            {"type": "string"},
+                                            {"type": "number"},
+                                            {"type": "boolean"},
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                },
+                            ]
+                        },
+                        "description": "Optional positional arguments",
+                        "optional": True,
+                    },
                     "kwargs": {"type": "object", "description": "Optional keyword arguments", "optional": True},
                 },
             ),
@@ -460,7 +485,8 @@ class OdooMCPServer(Server):
                 name="odoo.schema.version",
                 description="Get the current schema version using global authentication",
                 operations=["read"],
-                parameters={}
+                parameters={},
+                annotations=annotations_for_tool("odoo.schema.version"),
             ),
             Tool(
                 name="odoo.schema.models",
@@ -468,7 +494,8 @@ class OdooMCPServer(Server):
                 operations=["read"],
                 parameters={
                     "with_access": {"type": "boolean", "description": "Whether to filter by access rights", "default": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.schema.models"),
             ),
             Tool(
                 name="odoo.schema.fields",
@@ -476,7 +503,8 @@ class OdooMCPServer(Server):
                 operations=["read"],
                 parameters={
                     "model": {"type": "string", "description": "Model name"}
-                }
+                },
+                annotations=annotations_for_tool("odoo.schema.fields"),
             ),
             Tool(
                 name="odoo.domain.validate",
@@ -485,7 +513,8 @@ class OdooMCPServer(Server):
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
                     "domain_json": {"type": "object", "description": "Domain expression in JSON format"}
-                }
+                },
+                annotations=annotations_for_tool("odoo.domain.validate"),
             ),
             Tool(
                 name="odoo.search_read",
@@ -493,12 +522,14 @@ class OdooMCPServer(Server):
                 operations=["read"],
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
+                    "domain": odoo_domain_schema(description="Search domain", optional=True),
                     "domain_json": {"type": "object", "description": "Search domain in JSON format", "optional": True},
                     "fields": {"type": "array", "items": {"type": "string"}, "description": "Fields to retrieve", "optional": True},
                     "limit": {"type": "integer", "description": "Maximum number of records", "default": 50},
                     "offset": {"type": "integer", "description": "Number of records to skip", "default": 0},
                     "order": {"type": "string", "description": "Order specification", "optional": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.search_read"),
             ),
             Tool(
                 name="odoo.name_search",
@@ -509,7 +540,8 @@ class OdooMCPServer(Server):
                     "name": {"type": "string", "description": "Name to search for"},
                     "operator": {"type": "string", "description": "Search operator", "default": "ilike"},
                     "limit": {"type": "integer", "description": "Maximum number of results", "default": 10}
-                }
+                },
+                annotations=annotations_for_tool("odoo.name_search"),
             ),
             Tool(
                 name="odoo.read",
@@ -519,7 +551,8 @@ class OdooMCPServer(Server):
                     "model": {"type": "string", "description": "Model name"},
                     "record_ids": {"type": "array", "items": {"type": "integer"}, "description": "List of record IDs"},
                     "fields": {"type": "array", "items": {"type": "string"}, "description": "Fields to retrieve", "optional": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.read"),
             ),
             Tool(
                 name="odoo.create",
@@ -529,7 +562,8 @@ class OdooMCPServer(Server):
                     "model": {"type": "string", "description": "Model name"},
                     "values": {"type": "object", "description": "Record values"},
                     "operation_id": {"type": "string", "description": "Operation ID for idempotency", "optional": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.create"),
             ),
             Tool(
                 name="odoo.write",
@@ -540,7 +574,8 @@ class OdooMCPServer(Server):
                     "record_ids": {"type": "array", "items": {"type": "integer"}, "description": "List of record IDs"},
                     "values": {"type": "object", "description": "Values to write"},
                     "operation_id": {"type": "string", "description": "Operation ID for idempotency", "optional": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.write"),
             ),
             Tool(
                 name="odoo.actions.next_steps",
@@ -549,7 +584,8 @@ class OdooMCPServer(Server):
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
                     "record_id": {"type": "integer", "description": "Record ID"}
-                }
+                },
+                annotations=annotations_for_tool("odoo.actions.next_steps"),
             ),
             Tool(
                 name="odoo.actions.call",
@@ -561,7 +597,8 @@ class OdooMCPServer(Server):
                     "method": {"type": "string", "description": "Method name to call"},
                     "parameters": {"type": "object", "description": "Method parameters", "optional": True},
                     "operation_id": {"type": "string", "description": "Operation ID for idempotency", "optional": True}
-                }
+                },
+                annotations=annotations_for_tool("odoo.actions.call"),
             ),
             Tool(
                 name="odoo.picklists",
@@ -571,7 +608,8 @@ class OdooMCPServer(Server):
                     "model": {"type": "string", "description": "Model name"},
                     "field": {"type": "string", "description": "Field name"},
                     "limit": {"type": "integer", "description": "Maximum number of values", "default": 100}
-                }
+                },
+                annotations=annotations_for_tool("odoo.picklists"),
             )
         ]
 
@@ -2122,6 +2160,7 @@ class OdooMCPServer(Server):
                             "description": tool.description,
                             "parameters": tool.parameters,
                             "inputSchema": tool.inputSchema or {"type": "object", "properties": {}, "required": []},
+                            "annotations": tool.annotations or annotations_for_tool(tool.name),
                         }
                         for tool in tools
                     ]

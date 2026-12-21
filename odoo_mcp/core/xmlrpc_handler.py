@@ -6,6 +6,7 @@ import re
 from typing import Dict, Any, Optional, List, Union
 
 from odoo_mcp.core.base_handler import BaseOdooHandler, safe_cache_decorator
+from odoo_mcp.core.fault_sanitizer import sanitize_odoo_fault_message
 from odoo_mcp.error_handling.exceptions import (
     AuthError,
     NetworkError,
@@ -72,8 +73,9 @@ class XMLRPCHandler(BaseOdooHandler):
         try:
             return self.common.authenticate(database, username, password, {})
         except Exception as e:
-            logger.error(f"XML-RPC authentication failed: {e}")
-            raise AuthError(f"Authentication failed: {e}")
+            clean = sanitize_odoo_fault_message(str(e))
+            logger.error("XML-RPC authentication failed: %s", clean)
+            raise AuthError(f"Authentication failed: {clean}") from None
 
     async def call(self, service: str, method: str, args: list) -> Any:
         """Make a direct call to a service method using XML-RPC."""
@@ -88,8 +90,9 @@ class XMLRPCHandler(BaseOdooHandler):
             loop = asyncio.get_event_loop()
             return await loop.run_in_executor(None, getattr(proxy, method), *args)
         except Exception as e:
-            logger.error(f"XML-RPC call failed for {service}.{method}: {e}")
-            raise OdooMCPError(f"Call failed: {e}")
+            clean = sanitize_odoo_fault_message(str(e))
+            logger.error("XML-RPC call failed for %s.%s: %s", service, method, clean)
+            raise OdooMCPError(f"Call failed: {clean}") from None
 
     async def cleanup(self) -> None:
         """Clean up XML-RPC connections."""
@@ -132,24 +135,28 @@ class XMLRPCHandler(BaseOdooHandler):
             finally:
                 proxy.close()
         except Fault as e:
-            logger.error(f"XML-RPC Fault: {str(e)}")
-            # Check if this is a method not found error
-            if "does not exist on the model" in str(e) or "AttributeError" in str(e):
-                match = re.search(r"The method '([^']+)' does not exist on the model '([^']+)'", str(e))
+            raw = str(e)
+            clean = sanitize_odoo_fault_message(raw)
+            logger.error("XML-RPC Fault: %s", clean)
+            # Classify on the raw fault text so class names still match, then
+            # raise a sanitized message to callers.
+            if "does not exist on the model" in raw or "AttributeError" in raw:
+                match = re.search(r"The method '([^']+)' does not exist on the model '([^']+)'", raw)
                 if match:
-                    method_name = match.group(1)
-                    model_name = match.group(2)
-                    raise OdooMethodNotFoundError(model_name, method_name, original_exception=e)
+                    method_name = sanitize_odoo_fault_message(match.group(1))
+                    model_name = sanitize_odoo_fault_message(match.group(2))
+                    raise OdooMethodNotFoundError(model_name, method_name) from None
                 else:
-                    raise ProtocolError(f"XML-RPC Method Not Found Error: {str(e)}", original_exception=e)
+                    raise ProtocolError(f"XML-RPC Method Not Found Error: {clean}") from None
             # Check if this is a validation error (UserError, ValidationError, aggregation error)
-            elif "UserError" in str(e) or "ValidationError" in str(e) or "Funzione di aggregazione" in str(e):
-                if "Funzione di aggregazione" in str(e):
-                    raise OdooValidationError(f"XML-RPC Aggregation Error: {str(e)}", original_exception=e)
+            elif "UserError" in raw or "ValidationError" in raw or "Funzione di aggregazione" in raw:
+                if "Funzione di aggregazione" in raw:
+                    raise OdooValidationError(f"XML-RPC Aggregation Error: {clean}") from None
                 else:
-                    raise OdooValidationError(f"XML-RPC Validation Error: {str(e)}", original_exception=e)
+                    raise OdooValidationError(f"XML-RPC Validation Error: {clean}") from None
             else:
-                raise ProtocolError(f"XML-RPC Fault: {str(e)}", original_exception=e)
+                raise ProtocolError(f"XML-RPC Fault: {clean}") from None
         except Exception as e:
-            logger.error(f"Error executing XML-RPC method: {str(e)}")
-            raise NetworkError(f"Error executing XML-RPC method: {str(e)}", original_exception=e)
+            clean = sanitize_odoo_fault_message(str(e))
+            logger.error("Error executing XML-RPC method: %s", clean)
+            raise NetworkError(f"Error executing XML-RPC method: {clean}") from None
