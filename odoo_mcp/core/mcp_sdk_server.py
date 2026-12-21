@@ -27,6 +27,7 @@ from mcp.types import (
     Result,
     TextContent,
     Tool,
+    ToolAnnotations,
 )
 from mcp_types.version import LATEST_MODERN_VERSION
 from pydantic import BaseModel, Field
@@ -36,6 +37,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp
 
 from .ephemeral_odoo import ephemeral_dispatch_tool
+from .fault_sanitizer import sanitize_odoo_fault_message
 from .internal_auth import (
     HEADER_INTERNAL_TOKEN,
     InternalAuthMiddleware,
@@ -43,6 +45,7 @@ from .internal_auth import (
     configured_internal_token,
     internal_auth_required,
 )
+from .tool_metadata import annotations_for_tool, odoo_domain_schema
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +108,16 @@ class OdooConnectionMiddleware(BaseHTTPMiddleware):
             _connection_ctx.reset(token)
 
 
+def _tool_annotations(name: str) -> ToolAnnotations:
+    hints = annotations_for_tool(name)
+    return ToolAnnotations(
+        readOnlyHint=hints["readOnlyHint"],
+        destructiveHint=hints["destructiveHint"],
+        idempotentHint=hints["idempotentHint"],
+        openWorldHint=hints["openWorldHint"],
+    )
+
+
 def _tool_catalog() -> List[Tool]:
     def schema(props: Dict[str, Any], required: List[str]) -> Dict[str, Any]:
         return {"type": "object", "properties": props, "required": required}
@@ -113,10 +126,11 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.search_read",
             description="Search and read Odoo records",
+            annotations=_tool_annotations("odoo.search_read"),
             input_schema=schema(
                 {
                     "model": {"type": "string"},
-                    "domain": {"type": "array"},
+                    "domain": odoo_domain_schema(),
                     "fields": {"type": "array", "items": {"type": "string"}},
                     "limit": {"type": "integer"},
                     "offset": {"type": "integer"},
@@ -132,6 +146,7 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.read",
             description="Read Odoo records by ids",
+            annotations=_tool_annotations("odoo.read"),
             input_schema=schema(
                 {
                     "model": {"type": "string"},
@@ -144,6 +159,7 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.create",
             description="Create an Odoo record",
+            annotations=_tool_annotations("odoo.create"),
             input_schema=schema(
                 {"model": {"type": "string"}, "values": {"type": "object"}},
                 ["model", "values"],
@@ -152,6 +168,7 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.write",
             description="Update Odoo records",
+            annotations=_tool_annotations("odoo.write"),
             input_schema=schema(
                 {
                     "model": {"type": "string"},
@@ -164,6 +181,7 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.unlink",
             description="Delete Odoo records",
+            annotations=_tool_annotations("odoo.unlink"),
             input_schema=schema(
                 {
                     "model": {"type": "string"},
@@ -175,11 +193,12 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.execute_kw",
             description="Call an arbitrary Odoo model method via execute_kw",
+            annotations=_tool_annotations("odoo.execute_kw"),
             input_schema=schema(
                 {
                     "model": {"type": "string"},
                     "method": {"type": "string"},
-                    "args": {"type": "array"},
+                    "args": {"type": "array", "items": {}},
                     "kwargs": {"type": "object"},
                     "async": {"type": "boolean"},
                 },
@@ -189,13 +208,15 @@ def _tool_catalog() -> List[Tool]:
         Tool(
             name="odoo.fields_get",
             description="Introspect Odoo model fields",
+            annotations=_tool_annotations("odoo.fields_get"),
             input_schema=schema({"model": {"type": "string"}}, ["model"]),
         ),
         Tool(
             name="odoo.search_count",
             description="Count Odoo records matching a domain",
+            annotations=_tool_annotations("odoo.search_count"),
             input_schema=schema(
-                {"model": {"type": "string"}, "domain": {"type": "array"}},
+                {"model": {"type": "string"}, "domain": odoo_domain_schema()},
                 ["model"],
             ),
         ),
@@ -323,7 +344,9 @@ def build_sdk_server(
                     logger.exception("background task failed: %s", task_id)
                     async with _TASKS_LOCK:
                         rec.status = "failed"
-                        rec.error = f"{type(exc).__name__}: {exc}"
+                        rec.error = (
+                            f"{type(exc).__name__}: {sanitize_odoo_fault_message(str(exc))}"
+                        )
 
             asyncio.create_task(_run())
             return _call_tool_result(
@@ -341,7 +364,11 @@ def build_sdk_server(
         except Exception as exc:
             logger.exception("tools/call failed: %s", name)
             return _call_tool_result(
-                {"success": False, "message": str(exc), "error": type(exc).__name__},
+                {
+                    "success": False,
+                    "message": sanitize_odoo_fault_message(str(exc)),
+                    "error": type(exc).__name__,
+                },
                 is_error=True,
             )
 

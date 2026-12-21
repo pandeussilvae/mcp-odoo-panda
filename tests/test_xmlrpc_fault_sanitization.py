@@ -1,0 +1,138 @@
+"""XML-RPC / Odoo fault message sanitization."""
+
+from __future__ import annotations
+
+import logging
+from unittest.mock import patch
+from xmlrpc.client import Fault
+
+import pytest
+
+from odoo_mcp.core.fault_sanitizer import sanitize_odoo_fault_message
+from odoo_mcp.core.xmlrpc_handler import XMLRPCHandler
+from odoo_mcp.error_handling.exceptions import ProtocolError
+from odoo_mcp.performance.caching import initialize_cache_manager, reset_cache_manager
+
+
+def test_preserves_clean_business_fault():
+    assert sanitize_odoo_fault_message("Operation not allowed") == "Operation not allowed"
+    wrapped = sanitize_odoo_fault_message("<Fault 2: 'Operation not allowed'>")
+    assert wrapped == "Operation not allowed"
+    assert "Fault" not in wrapped
+
+
+def test_strips_traceback_and_keeps_business_text():
+    fault = Fault(
+        1,
+        "Traceback (most recent call last):\n"
+        '  File "/opt/odoo/odoo/http.py", line 12, in dispatch\n'
+        "    result = endpoint(**kwargs)\n"
+        '  File "/usr/lib/python3/dist-packages/odoo/models.py", line 99, in write\n'
+        "    raise UserError(_('Operation not allowed'))\n"
+        "odoo.exceptions.UserError: Operation not allowed\n",
+    )
+    clean = sanitize_odoo_fault_message(str(fault))
+    assert "Operation not allowed" in clean
+    assert "Traceback (most recent call last):" not in clean
+    assert "/opt/" not in clean
+    assert "/usr/" not in clean
+    assert 'File "' not in clean
+
+
+def test_redacts_paths_user_details_and_url_userinfo():
+    raw = (
+        "AccessError: denied\n"
+        '  File "/app/odoo/addons/base/models.py", line 4, in check\n'
+        "path /var/lib/odoo/sessions and /home/odoo/.local/share\n"
+        "User: Mitchell Admin\n"
+        "callback https://alice:s3cret@odoo.example/xmlrpc/2/object\n"
+        "password=hunter2 api_key=abcd1234 token=tok_live"
+    )
+    clean = sanitize_odoo_fault_message(raw)
+    assert "/app/" not in clean
+    assert "/var/" not in clean
+    assert "/home/" not in clean
+    assert 'File "' not in clean
+    assert "/app/" not in clean
+    assert "Mitchell Admin" not in clean
+    assert "alice:s3cret@" not in clean
+    assert "hunter2" not in clean
+    assert "abcd1234" not in clean
+    assert "tok_live" not in clean
+    assert "denied" in clean or "AccessError" in clean
+
+
+def test_redacts_file_single_quotes():
+    clean = sanitize_odoo_fault_message("File '/opt/odoo/service.py' exploded")
+    assert "/opt/" not in clean
+    assert "File '" not in clean or "[redacted]" in clean
+
+
+@pytest.fixture
+def handler_config():
+    reset_cache_manager()
+    initialize_cache_manager({"cache_ttl": 300, "cache_type": "memory", "cache_max_size": 100})
+    yield {
+        "odoo_url": "http://mock-odoo:8069",
+        "database": "mock_db",
+        "username": "global_user",
+        "api_key": "global_key",
+        "tls_version": "TLSv1.3",
+    }
+    reset_cache_manager()
+
+
+class _FaultProxy:
+    def __init__(self, url, context=None, allow_none=True):
+        self.url = url
+
+    def execute_kw(self, *args, **kwargs):
+        raise Fault(
+            2,
+            "Traceback (most recent call last):\n"
+            '  File "/opt/odoo/odoo/models.py", line 10, in write\n'
+            "odoo.exceptions.UserError: Operation not allowed\n"
+            "User: Secret Person\n"
+            "https://admin:password@odoo.internal/xmlrpc",
+        )
+
+    def authenticate(self, *args, **kwargs):
+        return 1
+
+    def close(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_execute_kw_raises_sanitized_validation_error(handler_config, caplog):
+    with patch("odoo_mcp.core.xmlrpc_handler.ServerProxy", _FaultProxy):
+        handler = XMLRPCHandler(handler_config)
+        handler.global_uid = 1
+        handler.global_password = "global_key"
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(Exception) as caught:
+                await handler.execute_kw("res.partner", "write", [[1], {"name": "x"}], {})
+    message = str(caught.value)
+    assert "Operation not allowed" in message
+    assert "Traceback (most recent call last):" not in message
+    assert "/opt/" not in message
+    assert "Secret Person" not in message
+    assert "admin:password@" not in message
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "Traceback (most recent call last):" not in logged
+    assert "/opt/" not in logged
+    assert "admin:password@" not in logged
+
+
+@pytest.mark.asyncio
+async def test_execute_kw_protocol_error_keeps_clean_fault(handler_config):
+    class CleanProxy(_FaultProxy):
+        def execute_kw(self, *args, **kwargs):
+            raise Fault(2, "Operation not allowed")
+
+    with patch("odoo_mcp.core.xmlrpc_handler.ServerProxy", CleanProxy):
+        handler = XMLRPCHandler(handler_config)
+        handler.global_uid = 1
+        handler.global_password = "global_key"
+        with pytest.raises(ProtocolError, match="Operation not allowed"):
+            await handler.execute_kw("res.partner", "write", [[1], {"name": "x"}], {})

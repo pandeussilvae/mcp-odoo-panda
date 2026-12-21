@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
 
+from odoo_mcp.core.tool_metadata import annotations_for_tool, odoo_domain_schema
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,6 +46,7 @@ class Tool:
     operations: List[str]
     parameters: Optional[Dict[str, Any]] = None
     inputSchema: Optional[Dict[str, Any]] = None
+    annotations: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -164,8 +167,8 @@ class CapabilitiesManager:
                 operations=["search_read"],
                 parameters={
                     "model": {"type": "string", "description": "Model name"},
-                    "domain": {"type": "array", "description": "Search domain"},
-                    "fields": {"type": "array", "description": "Fields to return"},
+                    "domain": odoo_domain_schema(description="Search domain"),
+                    "fields": {"type": "array", "description": "Fields to return", "items": {"type": "string"}},
                     "limit": {
                         "type": "integer",
                         "description": "Maximum number of records to return",
@@ -182,11 +185,7 @@ class CapabilitiesManager:
                                     "type": "string",
                                     "description": "Name of the Odoo model",
                                 },
-                                "domain": {
-                                    "type": "array",
-                                    "description": "Search domain",
-                                    "items": {"type": "any"},
-                                },
+                                "domain": odoo_domain_schema(description="Search domain"),
                                 "fields": {
                                     "type": "array",
                                     "description": "Fields to return",
@@ -588,6 +587,8 @@ class CapabilitiesManager:
         Args:
             tool: Tool to register
         """
+        if not tool.annotations:
+            tool.annotations = annotations_for_tool(tool.name)
         self.tools[tool.name] = tool
         logger.info(f"Registered tool: {tool.name}")
 
@@ -675,7 +676,8 @@ class CapabilitiesManager:
                 "description": str,
                 "operations": List[str],
                 "parameters": Optional[Dict[str, Any]],
-                "inputSchema": Dict[str, Any]
+                "inputSchema": Dict[str, Any],
+                "annotations": Dict[str, Any]
             }
         """
         return [
@@ -685,6 +687,7 @@ class CapabilitiesManager:
                 "operations": tool.operations,
                 "parameters": tool.parameters or {},
                 "inputSchema": tool.inputSchema or {"type": "object", "properties": {}, "required": []},
+                "annotations": tool.annotations or annotations_for_tool(tool.name),
             }
             for tool in self.tools.values()
         ]
