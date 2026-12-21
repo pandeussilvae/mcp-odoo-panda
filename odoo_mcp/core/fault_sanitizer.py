@@ -37,12 +37,23 @@ _CREDENTIAL_KV_RE = re.compile(
     (?:
         "(?:\\.|[^"\\])*"
       | '(?:\\.|[^'\\])*'
-      | Bearer\s+[A-Za-z0-9._\-+=/]+
+      | (?:Bearer|Basic|Digest|Token)\s+\S+
       | [^\s,;}\]]+
     )
     """
 )
-_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-+=/]+")
+_AUTH_SCHEME_VALUE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\S+)'
+_AUTH_SCHEME_RE = re.compile(
+    rf"""(?ix)
+    \b(?:Bearer|Basic|Token)\s+{_AUTH_SCHEME_VALUE}
+    |
+    \bDigest\s+(?:
+        [A-Za-z0-9._\-]+\s*=\s*{_AUTH_SCHEME_VALUE}
+        (?:\s*,\s*[A-Za-z0-9._\-]+\s*=\s*{_AUTH_SCHEME_VALUE})*
+      | \S+
+    )
+    """
+)
 
 
 def _unescape_fault_inner(inner: str) -> str:
@@ -108,8 +119,9 @@ def sanitize_odoo_fault_message(raw: str) -> str:
     """Return a caller-safe Odoo fault message.
 
     Removes ``<Fault ...>`` wrappers, Python tracebacks, filesystem paths,
-    ``User:`` details, credential key/value pairs, bearer tokens, and URL
-    userinfo. Clean business text such as ``Operation not allowed`` is kept.
+    ``User:`` details, credential key/value pairs, Authorization scheme
+    credentials, and URL userinfo. Clean business text such as
+    ``Operation not allowed`` is kept.
     """
     text = "" if raw is None else str(raw)
     text = _unwrap_fault(text)
@@ -121,9 +133,12 @@ def sanitize_odoo_fault_message(raw: str) -> str:
     text = _UNIX_PATH_RE.sub("[path]", text)
     text = _USER_DETAIL_RE.sub("User: [redacted]", text)
     text = _USERINFO_URL_RE.sub(r"\1[redacted]@", text)
-    # Redact Bearer tokens before generic credential assignment so
-    # "Authorization: Bearer <token>" cannot leave the token behind.
-    text = _BEARER_RE.sub("Bearer [redacted]", text)
+    # Redact Authorization schemes before generic credential assignment so
+    # "Authorization: Basic <encoded>" cannot leave the credential behind.
+    text = _AUTH_SCHEME_RE.sub(
+        lambda m: f"{m.group(0).split(None, 1)[0]} [redacted]",
+        text,
+    )
     text = _CREDENTIAL_KV_RE.sub(lambda m: f"{m.group(1)}=[redacted]", text)
 
     text = text.replace(_TRACEBACK_MARK, " ")

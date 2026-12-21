@@ -10,7 +10,12 @@ import pytest
 
 from odoo_mcp.core.fault_sanitizer import sanitize_odoo_fault_message
 from odoo_mcp.core.xmlrpc_handler import XMLRPCHandler
-from odoo_mcp.error_handling.exceptions import AuthError, OdooMCPError, ProtocolError
+from odoo_mcp.error_handling.exceptions import (
+    AuthError,
+    OdooMCPError,
+    OdooMethodNotFoundError,
+    ProtocolError,
+)
 from odoo_mcp.performance.caching import initialize_cache_manager, reset_cache_manager
 
 
@@ -102,6 +107,14 @@ def test_redacts_quoted_json_credential_keys():
     assert "my secret pass" not in clean
     assert "tok 123" not in clean
     assert "a b c" not in clean
+
+
+def test_redacts_authorization_basic_credential_fully():
+    clean = sanitize_odoo_fault_message(
+        "denied Authorization: Basic dXNlcjpzZWNyZXQ= from gateway"
+    )
+    assert "dXNlcjpzZWNyZXQ=" not in clean
+    assert "Basic dXNlcjpzZWNyZXQ=" not in clean
 
 
 @pytest.fixture
@@ -208,6 +221,37 @@ async def test_xmlrpc_call_fault_suppresses_raw_fault_context(handler_config):
         with pytest.raises(OdooMCPError, match="Call failed") as caught:
             await handler.call("common", "version", [])
     err = caught.value
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
+    assert err.original_exception is None
+
+
+@pytest.mark.asyncio
+async def test_method_not_found_sanitizes_method_and_model(handler_config):
+    class MethodMissingProxy(_FaultProxy):
+        def execute_kw(self, *args, **kwargs):
+            raise Fault(
+                1,
+                "The method '/opt/odoo/password=hunter2' does not exist on "
+                "the model '/home/odoo/api_key=abcd1234'",
+            )
+
+    with patch("odoo_mcp.core.xmlrpc_handler.ServerProxy", MethodMissingProxy):
+        handler = XMLRPCHandler(handler_config)
+        handler.global_uid = 1
+        handler.global_password = "global_key"
+        with pytest.raises(OdooMethodNotFoundError) as caught:
+            await handler.execute_kw("res.partner", "write", [[1], {"name": "x"}], {})
+    err = caught.value
+    message = str(err)
+    assert "/opt/" not in message
+    assert "/home/" not in message
+    assert "hunter2" not in message
+    assert "abcd1234" not in message
+    assert "/opt/" not in err.method
+    assert "/home/" not in err.model
+    assert "hunter2" not in err.method
+    assert "abcd1234" not in err.model
     assert err.__cause__ is None
     assert err.__suppress_context__ is True
     assert err.original_exception is None

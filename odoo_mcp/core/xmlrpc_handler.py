@@ -143,8 +143,8 @@ class XMLRPCHandler(BaseOdooHandler):
             if "does not exist on the model" in raw or "AttributeError" in raw:
                 match = re.search(r"The method '([^']+)' does not exist on the model '([^']+)'", raw)
                 if match:
-                    method_name = match.group(1)
-                    model_name = match.group(2)
+                    method_name = sanitize_odoo_fault_message(match.group(1))
+                    model_name = sanitize_odoo_fault_message(match.group(2))
                     raise OdooMethodNotFoundError(model_name, method_name) from None
                 else:
                     raise ProtocolError(f"XML-RPC Method Not Found Error: {clean}") from None
